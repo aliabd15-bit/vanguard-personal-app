@@ -43,6 +43,38 @@ jobs:
           grep -R "addJavascriptInterface" android/app/src/main/java
           grep -q 'window.VanguardBackup.saveBackup' www/index.html
 
+      - name: Fix Android backup bridge timing and tree taps
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          files = list(Path("android/app/src/main/java").rglob("MainActivity.java"))
+          if len(files) != 1:
+              raise SystemExit(f"Expected exactly one MainActivity.java, found {len(files)}")
+          p = files[0]
+          s = p.read_text(encoding="utf-8")
+          marker = 'addJavascriptInterface(new VanguardBackupBridge(this), "VanguardBackup");'
+          if marker not in s:
+              raise SystemExit("Native backup interface registration was not found")
+          reload_line = 'getBridge().getWebView().post(() -> getBridge().getWebView().reload());'
+          if reload_line not in s:
+              s = s.replace(marker, marker + "\n        " + reload_line, 1)
+          p.write_text(s, encoding="utf-8")
+
+          p = Path("www/index.html")
+          html = p.read_text(encoding="utf-8")
+          target = 'data-member-id="${m.id}" aria-label='
+          replacement = "data-member-id=\"${m.id}\" onclick=\"openProfile('${m.id}')\" aria-label="
+          html = html.replace(target, replacement)
+          if 'data-member-id="${m.id}" onclick="openProfile(' not in html:
+              raise SystemExit("Could not patch graphical tree node click targets")
+          delegated = chr(10) + "document.addEventListener('click',function(ev){" + chr(10) + " const node=ev.target.closest && ev.target.closest('.tree-node[data-member-id]');" + chr(10) + " if(node){ev.preventDefault();openProfile(node.getAttribute('data-member-id'));}" + chr(10) + "},true);" + chr(10)
+          if "closest('.tree-node[data-member-id]')" not in html:
+              html = html.replace("document.querySelectorAll('.tab')", delegated + "document.querySelectorAll('.tab')", 1)
+          p.write_text(html, encoding="utf-8")
+          PYCODE
+          grep -q 'getWebView().post(() -> getBridge().getWebView().reload())' $(find android/app/src/main/java -name MainActivity.java)
+          grep -q "closest('.tree-node\[data-member-id\]')" www/index.html
+
       - name: Sync app
         run: npx cap sync android
 
