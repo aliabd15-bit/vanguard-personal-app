@@ -10,7 +10,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
       - name: Extract Vanguard app package
-        run: unzip -o Vanguard-Team-Logo-Fix-v4.zip 'www/*' 'android-icons/*' 'android-signing/*' -d .
+        run: unzip -o Vanguard-Team-Logo-Fix-v5.zip 'www/*' 'android-icons/*' 'android-signing/*' -d .
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
