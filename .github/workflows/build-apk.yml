@@ -1,4 +1,4 @@
-name: Diagnose Vanguard app source
+name: Inspect Vanguard ZIP contents
 on:
   workflow_dispatch:
 permissions:
@@ -9,22 +9,41 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-      - name: Extract Vanguard app package
-        run: unzip -o Vanguard-Team-Logo-Fix-v5.zip 'www/*' -d .
-      - name: Show backup and tree code
+      - name: Inspect ZIP entries and native backup bridge
         run: |
           python3 - <<'PY'
+          from zipfile import ZipFile
           from pathlib import Path
-          s = Path("www/index.html").read_text(encoding="utf-8")
-          lines = s.splitlines()
-          terms = ("exportData", "backup", "renderTree", "openTask")
-          found = set()
-          for i, line in enumerate(lines):
-              if any(term.lower() in line.lower() for term in terms):
-                  found.update(term for term in terms if term.lower() in line.lower())
-                  lo, hi = max(0, i-2), min(len(lines), i+4)
-                  print(f"\\n--- lines {lo+1}-{hi} ---")
-                  for j in range(lo, hi):
-                      print(f"{j+1}: {lines[j]}")
-          print("\\nFOUND:", ", ".join(sorted(found)))
+
+          zpath = Path("Vanguard-Team-Logo-Fix-v5.zip")
+          if not zpath.exists():
+              raise SystemExit("Vanguard-Team-Logo-Fix-v5.zip was not found in the repository root.")
+          with ZipFile(zpath) as z:
+              names = z.namelist()
+              print("=== ZIP FILE LIST ===")
+              for name in names:
+                  print(name)
+              terms = ("VanguardBackup", "saveBackup", "addJavascriptInterface", "BackupPlugin", "registerPlugin")
+              print("\\n=== MATCHING NATIVE BACKUP CODE ===")
+              found = False
+              for name in names:
+                  if name.endswith("/") or not name.lower().endswith((".java", ".kt", ".js", ".ts", ".gradle", ".xml", ".json", ".html", ".sh")):
+                      continue
+                  try:
+                      raw = z.read(name)
+                      if len(raw) > 2_000_000:
+                          continue
+                      text = raw.decode("utf-8", errors="ignore")
+                  except Exception:
+                      continue
+                  lines = text.splitlines()
+                  for i, line in enumerate(lines):
+                      if any(term.lower() in line.lower() for term in terms):
+                          found = True
+                          lo, hi = max(0, i-3), min(len(lines), i+5)
+                          print(f"\\n--- {name}:{lo+1}-{hi} ---")
+                          for j in range(lo, hi):
+                              print(f"{j+1}: {lines[j]}")
+              if not found:
+                  print("NO NATIVE BACKUP BRIDGE IMPLEMENTATION FOUND IN ZIP.")
           PY
