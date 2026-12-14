@@ -11,6 +11,59 @@ jobs:
         uses: actions/checkout@v4
       - name: Extract Vanguard app package
         run: unzip -o Vanguard-Team-Logo-Fix-v5.zip 'www/*' 'android-icons/*' 'android-signing/*' -d .
+      - name: Patch tree member navigation and backup export
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("www/index.html")
+          s = p.read_text(encoding="utf-8")
+          start = s.find("function renderTree(mode){")
+          end = s.find("function openTask(", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Could not locate renderTree() in the extracted app source; stopping build to avoid an incomplete APK.")
+          new_tree = """function renderTree(mode){
+          let roots=data.members.filter(m=>!m.parent||!data.members.some(x=>x.id===m.parent));
+          function kids(id){return data.members.filter(m=>m.parent===id)}
+          function node(m){
+            let ch=kids(m.id);
+            return `<div class="branch"><div class="node" role="button" tabindex="0" style="cursor:pointer" onclick="openProfile('${m.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openProfile('${m.id}')}"><b>${esc(m.name)}</b><div class="small">${esc(m.rank||'')}</div><div class="small">${pct(m)}٪</div></div>${ch.length?`<div class="children">${ch.map(node).join('')}</div>`:''}</div>`;
+          }
+          if(mode==='visual'){
+            $('treeArea').innerHTML=roots.length?`<div class="tree">${roots.map(m=>`<div class="branch"><div class="node root" role="button" tabindex="0" style="cursor:pointer" onclick="openProfile('${m.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openProfile('${m.id}')}"><b>${esc(m.name)}</b><div class="small" style="color:#eee">${esc(m.rank||'سرشاخه')}</div></div>${kids(m.id).length?`<div class="children">${kids(m.id).map(node).join('')}</div>`:''}</div>`).join('')}</div>`:'<div class="empty">برای نمایش درخت، ابتدا اعضا و بالاسری مستقیم آن‌ها را ثبت کن.</div>';
+          }else{
+            function listKids(id){return kids(id).map(x=>`<li><details><summary><span role="button" tabindex="0" onclick="event.preventDefault();event.stopPropagation();openProfile('${x.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();openProfile('${x.id}')}">${esc(x.name)} <span class="small">${esc(x.rank)}</span></span></summary><ul class="listtree">${listKids(x.id)}</ul></details></li>`).join('')}
+            $('treeArea').innerHTML=roots.length?roots.map(m=>`<details open><summary><span role="button" tabindex="0" onclick="event.preventDefault();event.stopPropagation();openProfile('${m.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();openProfile('${m.id}')}"><b>${esc(m.name)}</b> <span class="small">${esc(m.rank)}</span></span></summary><ul class="listtree">${listKids(m.id)}</ul></details>`).join(''):'<div class="empty">هنوز عضوی ثبت نشده است.</div>';
+          }
+          }
+          """
+          s = s[:start] + new_tree + s[end:]
+          old_backup = "function exportData(){let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='vanguard-team-backup.json';a.click();URL.revokeObjectURL(a.href)}"
+          new_backup = """async function exportData(){
+            const json=JSON.stringify(data,null,2);
+            const fileName='vanguard-team-backup.json';
+            const file=new File([json],fileName,{type:'application/json'});
+            try{
+              if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
+                await navigator.share({files:[file],title:'نسخه پشتیبان ونگارد',text:'فایل پشتیبان اطلاعات تیم ونگارد'});
+                return;
+              }
+            }catch(err){
+              if(err && err.name==='AbortError') return;
+            }
+            const blob=new Blob([json],{type:'application/json'});
+            const url=URL.createObjectURL(blob);
+            const a=document.createElement('a');
+            a.href=url;a.download=fileName;a.style.display='none';
+            document.body.appendChild(a);a.click();a.remove();
+            setTimeout(()=>URL.revokeObjectURL(url),60000);
+            alert('اگر فایل به‌صورت خودکار ذخیره نشد، از گزینه اشتراک‌گذاری یا منوی مرورگر، ذخیره فایل را انتخاب کن.');
+          }"""
+          if old_backup not in s:
+              raise SystemExit("Could not locate the expected exportData() function; stopping build to avoid an incomplete APK.")
+          s=s.replace(old_backup,new_backup,1)
+          p.write_text(s,encoding="utf-8")
+          print("Applied tree click and JSON backup export patches.")
+          PY
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -77,3 +130,4 @@ jobs:
         with:
           name: Vanguard-Team-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          
