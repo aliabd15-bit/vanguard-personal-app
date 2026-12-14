@@ -1,49 +1,55 @@
-
-
 name: Build Vanguard Team APK
-
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Extract redesign package
-        run: unzip -o Vanguard-Team-Logo-Fix-v3.zip 'www/*' 'android-icons/*' -d .
-
+      - name: Extract Vanguard app package
+        run: unzip -o Vanguard-Team-Logo-Fix-v4.zip 'www/*' 'android-icons/*' 'android-signing/*' -d .
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
-
       - name: Install dependencies
         run: npm install
-
       - name: Create Android project
         run: npx cap add android
-
       - name: Sync app
         run: npx cap sync android
-
+      - name: Configure stable app signing
+        run: |
+          cp android-signing/vanguard-debug.keystore android/app/vanguard-debug.keystore
+          cat >> android/app/build.gradle <<'EOF'
+          android {
+            signingConfigs {
+              vanguardStableDebug {
+                storeFile file("vanguard-debug.keystore")
+                storePassword "android"
+                keyAlias "vanguard"
+                keyPassword "android"
+              }
+            }
+            buildTypes {
+              debug {
+                signingConfig signingConfigs.vanguardStableDebug
+              }
+            }
+          }
+          EOF
       - name: Apply Vanguard launcher icon
         run: |
           RES="android/app/src/main/res"
@@ -52,7 +58,6 @@ jobs:
             mkdir -p "$RES/$NAME"
             cp -f "$ICON_DIR"/* "$RES/$NAME/"
           done
-
       - name: Set Vanguard adaptive icon background
         run: |
           FILE="android/app/src/main/res/values/ic_launcher_background.xml"
@@ -62,13 +67,11 @@ jobs:
             mkdir -p android/app/src/main/res/values
             printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<resources><color name="ic_launcher_background">#29251D</color></resources>' > "$FILE"
           fi
-          
       - name: Build APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
